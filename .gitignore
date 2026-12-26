@@ -1,0 +1,5 @@
+/data/
+/button
+*.test
+*.out
+.env
