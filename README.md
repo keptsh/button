@@ -55,7 +55,8 @@ accept as-is, plus structured fields:
 | GET / POST | `/press/{token}` | Press the button. Click type from `?type=single\|double\|long` or a POST body `{"type":"long"}`; default `single`. No API key needed: the token is the secret. |
 
 Webhooks are called in parallel with a 5 s timeout; the press response lists
-each delivery's HTTP status or error. Errors are returned as `{"error":"message"}`.
+each delivery's HTTP status or that it failed. It leaves out the webhook URLs, because
+anyone with the press link can see it; the press history has the full details. Errors are returned as `{"error":"message"}`.
 
 ## Configuration
 

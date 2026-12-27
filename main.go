@@ -35,7 +35,8 @@ func main() {
 	}
 	addr := ":" + envOr("PORT", "8085")
 	log.Printf("%s %s listening on %s (data %s)", serviceName, version, addr, dataDir)
-	log.Fatal(http.ListenAndServe(addr, srv.Handler()))
+	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(hs.ListenAndServe())
 }
 
 func envOr(k, def string) string {
@@ -264,10 +265,14 @@ func (s *Server) press(w http.ResponseWriter, r *http.Request) {
 	}
 	p := Press{ID: newID(), ButtonID: b.ID, ClickType: click, At: time.Now().UTC()}
 	p.Deliveries = fire(r.Context(), s.Client, b, p)
-	if err := s.Store.AddPress(p); err != nil {
+	if err := s.Store.AddPress(p); errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "unknown press token")
+		return
+	} else if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	p.Deliveries = redacted(p.Deliveries)
 	writeJSON(w, http.StatusOK, p)
 }
 

@@ -36,6 +36,7 @@ func fire(ctx context.Context, c *http.Client, b Button, p Press) []Delivery {
 		ButtonID: b.ID, Button: b.Name, ClickType: p.ClickType,
 		PressID: p.ID, At: p.At.Format("2006-01-02T15:04:05Z07:00"),
 	})
+	ctx = context.WithoutCancel(ctx) // deliver even if the caller has hung up
 	out := make([]Delivery, len(b.Webhooks))
 	var wg sync.WaitGroup
 	for i, url := range b.Webhooks {
@@ -66,5 +67,18 @@ func fire(ctx context.Context, c *http.Client, b Button, p Press) []Delivery {
 		}(i, url)
 	}
 	wg.Wait()
+	return out
+}
+
+// redacted is what the holder of a press link may see of the deliveries: how
+// each one went, but not where it went. Webhook URLs are often secrets.
+func redacted(ds []Delivery) []Delivery {
+	out := make([]Delivery, len(ds))
+	for i, d := range ds {
+		out[i].Status = d.Status
+		if d.Error != "" {
+			out[i].Error = "delivery failed"
+		}
+	}
 	return out
 }

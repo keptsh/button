@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -201,3 +202,45 @@ func TestCRUDRotateAndPersistence(t *testing.T) {
 }
 
 func dirOf(st *Store) string { return st.path[:strings.LastIndex(st.path, "/")] }
+
+// The press link is given to other people, so its response must not show them
+// the webhook URLs: a Discord or Slack webhook URL is itself a secret.
+func TestPressResponseHidesWebhookURLs(t *testing.T) {
+	_, ts := newTestServer(t, "k")
+	ok := httptest.NewServer(&hookRecorder{})
+	defer ok.Close()
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	_, b := do(t, "POST", ts.URL+"/buttons", "k", map[string]any{"name": "Bell",
+		"webhooks": []string{ok.URL + "/hooks/s3cret", dead.URL + "/hooks/s3cret"}})
+	_, p := do(t, "POST", ts.URL+"/press/"+b["token"].(string), "", nil)
+	raw, _ := json.Marshal(p)
+	if strings.Contains(string(raw), "s3cret") {
+		t.Fatalf("press response leaks a webhook URL: %s", raw)
+	}
+	ds := p["deliveries"].([]any)
+	if len(ds) != 2 || ds[0].(map[string]any)["status"] != float64(200) || ds[1].(map[string]any)["error"] == nil {
+		t.Fatalf("deliveries = %v", ds)
+	}
+	// The owner still sees everything in the history.
+	_, h := do(t, "GET", ts.URL+"/buttons/"+b["id"].(string)+"/presses", "k", nil)
+	raw, _ = json.Marshal(h)
+	if !strings.Contains(string(raw), "s3cret") {
+		t.Fatalf("history lost the webhook URL: %s", raw)
+	}
+}
+
+// A small device may hang up as soon as it has sent the request.
+func TestWebhooksFireWhenTheCallerHangsUp(t *testing.T) {
+	got := make(chan struct{}, 1)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got <- struct{}{} }))
+	defer hook.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out := fire(ctx, http.DefaultClient, Button{Webhooks: []string{hook.URL}}, Press{})
+	select {
+	case <-got:
+	default:
+		t.Fatalf("webhook was not called: %+v", out)
+	}
+}

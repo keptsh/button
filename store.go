@@ -31,7 +31,7 @@ type Button struct {
 
 // Delivery is the outcome of one webhook call for a press.
 type Delivery struct {
-	URL    string `json:"url"`
+	URL    string `json:"url,omitempty"`
 	Status int    `json:"status,omitempty"`
 	Error  string `json:"error,omitempty"`
 }
